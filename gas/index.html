@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="utf-8">
+  <?!= include('Stylesheet') ?>
+</head>
+<body>
+  <!-- 導航列 -->
+  <nav class="navbar">
+    <span class="navbar-brand">BQ GRACE CHURCH</span>
+    <div class="navbar-nav" id="navbar-user-area">
+      <!-- 由 JavaScript 動態渲染 -->
+      <div class="loading-overlay" style="padding:0"><div class="spinner"></div></div>
+    </div>
+  </nav>
+
+  <!-- Toast 通知容器 -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- 主內容區 -->
+  <div class="main-content" id="main-content-area">
+    <!-- 採購看板頁面 -->
+    <div id="page-purchase" class="page-container" style="display:none">
+      <?!= include('Purchase') ?>
+    </div>
+
+    <!-- 奉獻任務列表頁面 -->
+    <div id="page-tithing" class="page-container" style="display:none">
+      <?!= include('Tithing') ?>
+    </div>
+
+    <!-- 奉獻任務詳情頁面 -->
+    <div id="page-tithing-detail" class="page-container" style="display:none">
+      <?!= include('TithingDetail') ?>
+    </div>
+  </div>
+
+  <!-- 共用元件 -->
+  <?!= include('Components') ?>
+  <?!= include('CategoryData') ?>
+  <?!= include('JavaScript') ?>
+
+  <script>
+    // 從模板變數取得初始頁面
+    APP.currentPage = '<?= page ?>' || 'purchase';
+    APP.taskId = '<?= taskId ?>' || '';
+
+    // 修正頁面名稱映射
+    if (APP.currentPage === 'tithing-detail' || APP.taskId) {
+      APP.currentPage = 'tithing-detail';
+    }
+  </script>
+</body>
+</html>

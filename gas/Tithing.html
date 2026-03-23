@@ -1,0 +1,140 @@
+<!-- === 奉獻任務列表頁面 === -->
+<div>
+  <!-- 頂部操作列 -->
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;flex-wrap:wrap;gap:0.5rem">
+    <h2 style="font-size:1.25rem;font-weight:700">奉獻計算任務</h2>
+    <div style="display:flex;gap:0.5rem;align-items:center">
+      <select class="form-control" id="tithe-status-filter" style="width:auto" onchange="filterTitheTasks()">
+        <option value="all">全部</option>
+        <option value="in-progress">進行中</option>
+        <option value="completed">已完成</option>
+      </select>
+      <button class="btn btn-outline btn-sm" onclick="loadTithingTasks()" title="重新整理">↻ 重整</button>
+      <button class="btn btn-primary" onclick="openCreateTitheTask()">+ 建立任務</button>
+    </div>
+  </div>
+
+  <!-- 任務列表 -->
+  <div id="tithe-list-container">
+    <div class="loading-overlay"><div class="spinner"></div><span>載入中...</span></div>
+  </div>
+</div>
+
+<script>
+// === 奉獻任務列表邏輯 ===
+var titheTasksData = [];
+
+function loadTithingTasks() {
+  showLoading('tithe-list-container');
+  callServer('getTitheTasks')
+    .then(function(result) {
+      titheTasksData = result.data || [];
+      renderTitheTaskList();
+    })
+    .catch(function(err) {
+      document.getElementById('tithe-list-container').innerHTML =
+        '<div class="empty-state"><p>載入失敗：' + escapeHtml(err.message) + '</p>'
+        + '<button class="btn btn-outline" onclick="loadTithingTasks()">重試</button></div>';
+    });
+}
+
+function filterTitheTasks() {
+  renderTitheTaskList();
+}
+
+function renderTitheTaskList() {
+  var container = document.getElementById('tithe-list-container');
+  var filter = document.getElementById('tithe-status-filter').value;
+
+  var filtered = titheTasksData;
+  if (filter !== 'all') {
+    filtered = titheTasksData.filter(function(t) { return t.status === filter; });
+  }
+
+  if (filtered.length === 0) {
+    showEmpty('tithe-list-container', '目前沒有奉獻計算任務');
+    return;
+  }
+
+  var html = '<div class="grid-view">';
+  for (var i = 0; i < filtered.length; i++) {
+    html += renderTitheTaskCard(filtered[i]);
+  }
+  html += '</div>';
+  container.innerHTML = html;
+}
+
+function renderTitheTaskCard(task) {
+  var isCompleted = task.status === 'completed';
+  var statusBadge = isCompleted ? 'completed' : 'in-progress';
+  var statusText = isCompleted ? '已完成' : '進行中';
+
+  var dateStr = '';
+  if (task.calculationTimestamp) {
+    dateStr = task.calculationTimestamp.split('T')[0];
+  }
+
+  var html = '<div class="card" style="cursor:pointer" onclick="showPage(\'tithing-detail\', \'' + task.id + '\')">';
+  html += '<div class="card-header">';
+  html += '<span>' + escapeHtml(task.taskName || '奉獻計算') + '</span>';
+  html += '<span class="badge badge-' + statusBadge + '">' + statusText + '</span>';
+  html += '</div>';
+  html += '<div class="card-body" style="font-size:0.85rem">';
+
+  html += '<div style="display:grid;grid-template-columns:auto 1fr;gap:0.25rem 0.75rem;color:var(--text-secondary)">';
+  html += '<span>計算日期：</span><span>' + escapeHtml(dateStr) + '</span>';
+  html += '<span>司庫：</span><span>' + escapeHtml(task.treasurerName || '') + '</span>';
+  html += '<span>財務同工：</span><span>' + escapeHtml(task.financeStaffName || '') + '</span>';
+
+  if (isCompleted && task.summary) {
+    var summary = task.summary;
+    html += '<span>總金額：</span><span style="font-weight:600;color:var(--text-primary)">NT$ ' + formatAmount(summary.totalAmount || 0) + '</span>';
+  }
+  html += '</div>';
+
+  html += '</div></div>';
+  return html;
+}
+
+// === 建立奉獻任務 ===
+function openCreateTitheTask() {
+  var select = document.getElementById('tithe-finance-staff');
+  select.innerHTML = '<option value="">載入中...</option>';
+
+  callServer('getFinanceStaff')
+    .then(function(result) {
+      select.innerHTML = '<option value="">請選擇</option>';
+      var staff = result.data || [];
+      for (var i = 0; i < staff.length; i++) {
+        var opt = document.createElement('option');
+        opt.value = staff[i].uid;
+        opt.textContent = staff[i].displayName;
+        select.appendChild(opt);
+      }
+    })
+    .catch(function(err) {
+      select.innerHTML = '<option value="">載入失敗</option>';
+      showToast('載入財務人員失敗：' + err.message, 'error');
+    });
+
+  showModal('modal-create-tithe');
+}
+
+function submitCreateTitheTask() {
+  var staffUid = document.getElementById('tithe-finance-staff').value;
+  if (!staffUid) { showToast('請選擇財務同工', 'warning'); return; }
+
+  callServer('createTitheTask', { financeStaffUid: staffUid })
+    .then(function(result) {
+      hideModal('modal-create-tithe');
+      showToast('奉獻計算任務已建立', 'success');
+      // 直接進入任務詳情
+      if (result.data && result.data.id) {
+        showPage('tithing-detail', result.data.id);
+      } else {
+        loadTithingTasks();
+      }
+    })
+    .catch(function(err) { showToast('建立失敗：' + err.message, 'error'); });
+}
+</script>
