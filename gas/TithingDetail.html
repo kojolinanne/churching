@@ -1,0 +1,337 @@
+<!-- === 奉獻任務詳情頁面 === -->
+<div>
+  <!-- 返回按鈕 -->
+  <button class="btn btn-outline btn-sm" onclick="showPage('tithing')" style="margin-bottom:1rem">
+    ← 返回任務列表
+  </button>
+
+  <!-- 任務資訊卡片 -->
+  <div class="card" id="tithe-detail-info">
+    <div class="loading-overlay"><div class="spinner"></div><span>載入中...</span></div>
+  </div>
+
+  <!-- 新增奉獻記錄表單（僅進行中任務顯示） -->
+  <div class="card" id="dedication-form-card" style="display:none">
+    <div class="card-header">新增奉獻記錄</div>
+    <div class="card-body">
+      <div class="dedication-form-grid">
+        <div class="form-group">
+          <label class="form-label">奉獻日期</label>
+          <input type="date" class="form-control" id="ded-date">
+        </div>
+        <div class="form-group">
+          <label class="form-label">奉獻者代號 *</label>
+          <input type="text" class="form-control" id="ded-donorId" placeholder="例如：B0001">
+        </div>
+        <div class="form-group">
+          <label class="form-label">奉獻科目</label>
+          <select class="form-control" id="ded-category">
+            <option value="十一">十一</option>
+            <option value="感恩">感恩</option>
+            <option value="主日">主日</option>
+            <option value="宣教">宣教</option>
+            <option value="特別">特別</option>
+            <option value="專案">專案</option>
+            <option value="裝潢">裝潢</option>
+            <option value="指定">指定</option>
+            <option value="慈惠">慈惠</option>
+            <option value="植堂">植堂</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">奉獻數額 *</label>
+          <input type="number" class="form-control" id="ded-amount" min="1" placeholder="例如：1000">
+        </div>
+        <div class="form-group">
+          <label class="form-label">奉獻方式</label>
+          <div style="display:flex;gap:1rem;padding-top:0.5rem">
+            <label style="display:flex;align-items:center;gap:0.3rem;cursor:pointer">
+              <input type="radio" name="ded-method" value="cash" checked> 現金
+            </label>
+            <label style="display:flex;align-items:center;gap:0.3rem;cursor:pointer">
+              <input type="radio" name="ded-method" value="cheque"> 支票
+            </label>
+          </div>
+        </div>
+      </div>
+      <button class="btn btn-success" onclick="submitAddDedication()" style="width:100%;margin-top:0.75rem" id="btn-add-dedication">
+        + 新增此筆
+      </button>
+    </div>
+  </div>
+
+  <!-- 奉獻記錄列表 -->
+  <div class="card">
+    <div class="card-header">
+      <span>奉獻記錄明細</span>
+      <button class="btn btn-outline btn-sm" onclick="loadDedications()" title="重新整理">↻</button>
+    </div>
+    <div class="card-body" style="padding:0">
+      <div id="dedication-list-container" class="table-container">
+        <div class="loading-overlay"><div class="spinner"></div><span>載入中...</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 匯總統計（已完成任務） -->
+  <div class="card" id="tithe-summary-card" style="display:none">
+    <div class="card-header">匯總統計</div>
+    <div class="card-body" id="tithe-summary-content"></div>
+  </div>
+</div>
+
+<script>
+// === 奉獻任務詳情邏輯 ===
+var currentTitheTask = null;
+var currentDedications = [];
+
+function loadTithingDetail(taskId) {
+  if (!taskId) {
+    document.getElementById('tithe-detail-info').innerHTML =
+      '<div class="card-body"><div class="empty-state"><p>未指定任務 ID</p></div></div>';
+    return;
+  }
+
+  APP.taskId = taskId;
+  showLoading('tithe-detail-info');
+
+  callServer('getTitheTask', taskId)
+    .then(function(result) {
+      currentTitheTask = result.data;
+      renderTitheDetailInfo();
+      loadDedications();
+    })
+    .catch(function(err) {
+      document.getElementById('tithe-detail-info').innerHTML =
+        '<div class="card-body"><div class="empty-state"><p>載入失敗：' + escapeHtml(err.message) + '</p></div></div>';
+    });
+}
+
+function renderTitheDetailInfo() {
+  var task = currentTitheTask;
+  if (!task) return;
+
+  var isCompleted = task.status === 'completed';
+  var dateStr = (task.calculationTimestamp || '').split('T')[0];
+  var statusBadge = isCompleted ? 'completed' : 'in-progress';
+  var statusText = isCompleted ? '已完成' : '進行中';
+
+  var html = '<div class="card-header">';
+  html += '<span>' + escapeHtml(task.taskName || '奉獻計算') + '</span>';
+  html += '<span class="badge badge-' + statusBadge + '">' + statusText + '</span>';
+  html += '</div>';
+  html += '<div class="card-body">';
+
+  html += '<div style="display:grid;grid-template-columns:auto 1fr;gap:0.25rem 1rem;font-size:0.9rem;color:var(--text-secondary);margin-bottom:1rem">';
+  html += '<span>任務 ID：</span><span style="font-family:monospace;font-size:0.8rem">' + escapeHtml(task.id) + '</span>';
+  html += '<span>計算日期：</span><span>' + escapeHtml(dateStr) + '</span>';
+  html += '<span>司庫：</span><span>' + escapeHtml(task.treasurerName || '') + '</span>';
+  html += '<span>財務同工：</span><span>' + escapeHtml(task.financeStaffName || '') + '</span>';
+  if (isCompleted && task.completedAt) {
+    html += '<span>完成時間：</span><span>' + escapeHtml(task.completedAt.split('T')[0]) + '</span>';
+  }
+  html += '</div>';
+
+  // 操作按鈕
+  html += '<div style="display:flex;gap:0.5rem;flex-wrap:wrap">';
+  if (!isCompleted) {
+    html += '<button class="btn btn-success" onclick="confirmCompleteTask()">完成此任務</button>';
+  }
+  html += '<button class="btn btn-outline" onclick="exportTithingPdf()">匯出 PDF 報告</button>';
+  html += '</div>';
+
+  html += '</div>';
+
+  document.getElementById('tithe-detail-info').innerHTML = html;
+
+  // 顯示/隱藏新增表單
+  var formCard = document.getElementById('dedication-form-card');
+  formCard.style.display = isCompleted ? 'none' : 'block';
+
+  // 設定預設日期
+  if (!isCompleted) {
+    document.getElementById('ded-date').value = new Date().toISOString().split('T')[0];
+  }
+
+  // 顯示匯總
+  if (isCompleted && task.summary) {
+    renderSummary(task.summary);
+  }
+}
+
+// === 奉獻記錄 ===
+function loadDedications() {
+  if (!APP.taskId) return;
+  showLoading('dedication-list-container');
+
+  callServer('getDedications', APP.taskId)
+    .then(function(result) {
+      currentDedications = result.data || [];
+      renderDedicationList();
+    })
+    .catch(function(err) {
+      document.getElementById('dedication-list-container').innerHTML =
+        '<div class="empty-state" style="padding:1rem"><p>載入失敗：' + escapeHtml(err.message) + '</p></div>';
+    });
+}
+
+function renderDedicationList() {
+  var container = document.getElementById('dedication-list-container');
+  if (currentDedications.length === 0) {
+    container.innerHTML = '<div class="empty-state" style="padding:1.5rem"><p>尚無奉獻記錄</p></div>';
+    return;
+  }
+
+  var html = '<table class="data-table">';
+  html += '<thead><tr>';
+  html += '<th>日期</th><th>代號</th><th>科目</th><th>金額</th><th>方式</th>';
+  if (currentTitheTask && currentTitheTask.status !== 'completed') {
+    html += '<th></th>';
+  }
+  html += '</tr></thead><tbody>';
+
+  for (var i = 0; i < currentDedications.length; i++) {
+    var d = currentDedications[i];
+    html += '<tr>';
+    html += '<td>' + escapeHtml(d.dedicationDate || '') + '</td>';
+    html += '<td>' + escapeHtml(d.dedicatorId || '') + '</td>';
+    html += '<td>' + escapeHtml(d.dedicationCategory || '') + '</td>';
+    html += '<td style="text-align:right;font-weight:500">NT$ ' + formatAmount(d.amount) + '</td>';
+    html += '<td>' + (d.method === 'cash' ? '現金' : '支票') + '</td>';
+    if (currentTitheTask && currentTitheTask.status !== 'completed') {
+      html += '<td><button class="btn btn-danger btn-sm btn-icon" onclick="confirmDeleteDedication(\'' + d.id + '\')">✕</button></td>';
+    }
+    html += '</tr>';
+  }
+
+  html += '</tbody></table>';
+
+  // 小計
+  var total = 0;
+  for (var j = 0; j < currentDedications.length; j++) {
+    total += Number(currentDedications[j].amount) || 0;
+  }
+  html += '<div style="padding:0.75rem;text-align:right;font-weight:600;border-top:2px solid var(--border-color)">';
+  html += '合計：NT$ ' + formatAmount(total) + ' (' + currentDedications.length + ' 筆)';
+  html += '</div>';
+
+  container.innerHTML = html;
+}
+
+function submitAddDedication() {
+  var donorId = document.getElementById('ded-donorId').value.trim();
+  var amount = document.getElementById('ded-amount').value;
+
+  if (!donorId) { showToast('請輸入奉獻者代號', 'warning'); return; }
+  if (!amount || Number(amount) <= 0) { showToast('請輸入有效金額', 'warning'); return; }
+
+  var method = document.querySelector('input[name="ded-method"]:checked');
+  var data = {
+    dedicationDate: document.getElementById('ded-date').value,
+    dedicatorId: donorId,
+    dedicationCategory: document.getElementById('ded-category').value,
+    amount: Number(amount),
+    method: method ? method.value : 'cash'
+  };
+
+  var btn = document.getElementById('btn-add-dedication');
+  btn.disabled = true;
+  btn.textContent = '新增中...';
+
+  callServer('addDedication', APP.taskId, data)
+    .then(function() {
+      showToast('奉獻記錄已新增', 'success');
+      // 清空表單（保留日期和科目）
+      document.getElementById('ded-donorId').value = '';
+      document.getElementById('ded-amount').value = '';
+      loadDedications();
+    })
+    .catch(function(err) { showToast('新增失敗：' + err.message, 'error'); })
+    .finally(function() { btn.disabled = false; btn.textContent = '+ 新增此筆'; });
+}
+
+function confirmDeleteDedication(dedId) {
+  if (confirm('確定要刪除此奉獻記錄嗎？')) {
+    callServer('deleteDedication', APP.taskId, dedId)
+      .then(function() {
+        showToast('記錄已刪除', 'success');
+        loadDedications();
+      })
+      .catch(function(err) { showToast('刪除失敗：' + err.message, 'error'); });
+  }
+}
+
+// === 完成任務 ===
+function confirmCompleteTask() {
+  if (currentDedications.length === 0) {
+    showToast('至少需要一筆奉獻記錄才能完成任務', 'warning');
+    return;
+  }
+
+  if (confirm('確定要完成此奉獻計算任務嗎？完成後將無法新增或刪除記錄。')) {
+    showToast('正在計算匯總...', 'info');
+    callServer('completeTitheTask', APP.taskId)
+      .then(function(result) {
+        showToast('任務已完成！', 'success');
+        loadTithingDetail(APP.taskId);
+      })
+      .catch(function(err) { showToast('完成失敗：' + err.message, 'error'); });
+  }
+}
+
+// === 匯總統計 ===
+function renderSummary(summary) {
+  var card = document.getElementById('tithe-summary-card');
+  var content = document.getElementById('tithe-summary-content');
+  card.style.display = 'block';
+
+  var html = '<div style="font-size:1.2rem;font-weight:700;margin-bottom:1rem">';
+  html += '總金額：NT$ ' + formatAmount(summary.totalAmount || 0);
+  html += '</div>';
+
+  if (summary.byCategory) {
+    html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0.5rem">';
+    for (var cat in summary.byCategory) {
+      html += '<div class="card" style="margin:0">';
+      html += '<div class="card-body" style="padding:0.75rem;text-align:center">';
+      html += '<div style="font-size:0.8rem;color:var(--text-secondary)">' + escapeHtml(cat) + '</div>';
+      html += '<div style="font-size:1.1rem;font-weight:600">NT$ ' + formatAmount(summary.byCategory[cat]) + '</div>';
+      html += '</div></div>';
+    }
+    html += '</div>';
+  }
+
+  // 現金/支票分離
+  var cashTotal = 0;
+  var chequeTotal = 0;
+  for (var i = 0; i < currentDedications.length; i++) {
+    var amt = Number(currentDedications[i].amount) || 0;
+    if (currentDedications[i].method === 'cash') cashTotal += amt;
+    else chequeTotal += amt;
+  }
+
+  if (chequeTotal > 0) {
+    html += '<div style="margin-top:1rem;padding:1rem;background:var(--bg-secondary);border-radius:8px">';
+    html += '<div style="font-weight:600;margin-bottom:0.5rem">付款方式統計</div>';
+    html += '<div>現金：NT$ ' + formatAmount(cashTotal) + '</div>';
+    html += '<div>支票：NT$ ' + formatAmount(chequeTotal) + '</div>';
+    html += '<div style="font-weight:600;margin-top:0.3rem">合計：NT$ ' + formatAmount(cashTotal + chequeTotal) + '</div>';
+    html += '</div>';
+  }
+
+  content.innerHTML = html;
+}
+
+// === 匯出 PDF ===
+function exportTithingPdf() {
+  showToast('正在產生 PDF 報告...', 'info');
+  callServer('generateTithingReportPdf', APP.taskId)
+    .then(function(result) {
+      if (result.data && result.data.url) {
+        window.open(result.data.url, '_blank');
+        showToast('報告已產生', 'success');
+      }
+    })
+    .catch(function(err) { showToast('產生失敗：' + err.message, 'error'); });
+}
+</script>

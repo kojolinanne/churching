@@ -1,0 +1,470 @@
+<!-- === 採購看板頁面 === -->
+<div>
+  <!-- 頂部操作列 -->
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;flex-wrap:wrap;gap:0.5rem">
+    <h2 style="font-size:1.25rem;font-weight:700">採購需求看板</h2>
+    <div style="display:flex;gap:0.5rem;align-items:center">
+      <button class="btn btn-outline btn-sm" onclick="togglePurchaseView()" id="view-toggle-btn" title="切換檢視">
+        ☰ 列表
+      </button>
+      <button class="btn btn-outline btn-sm" onclick="loadPurchaseBoard()" title="重新整理">
+        ↻ 重整
+      </button>
+      <button class="btn btn-primary" onclick="showCreateRequirement()">
+        + 新增需求
+      </button>
+    </div>
+  </div>
+
+  <!-- 需求列表 -->
+  <div id="purchase-list-container">
+    <div class="loading-overlay"><div class="spinner"></div><span>載入中...</span></div>
+  </div>
+</div>
+
+<!-- 新增採購需求模態框 -->
+<div class="modal-overlay" id="modal-create-requirement">
+  <div class="modal">
+    <div class="modal-header">
+      <span>新增採購需求</span>
+      <button class="close-btn" onclick="hideModal('modal-create-requirement')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">品名 *</label>
+        <input type="text" class="form-control" id="new-req-text" maxlength="100" placeholder="請輸入品名" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label">規格/描述</label>
+        <textarea class="form-control" id="new-req-description" maxlength="500" placeholder="規格、數量或其他說明"></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">優先級</label>
+        <select class="form-control" id="new-req-priority">
+          <option value="general">一般</option>
+          <option value="urgent">緊急</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">會計科目</label>
+        <div style="display:flex;gap:0.5rem;align-items:center">
+          <input type="text" class="form-control" id="new-req-category" readonly placeholder="點選選擇科目">
+          <button class="btn btn-outline btn-sm" onclick="openCategorySelector('new-req-category')">選擇</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="hideModal('modal-create-requirement')">取消</button>
+      <button class="btn btn-primary" id="btn-submit-create-req" onclick="submitCreateRequirement()">建立</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// === 採購看板邏輯 ===
+var purchaseData = [];
+var purchaseViewMode = 'grid'; // 'grid' or 'list'
+
+function loadPurchaseBoard() {
+  showLoading('purchase-list-container');
+  callServer('getRequirements')
+    .then(function(result) {
+      purchaseData = result.data || [];
+      renderPurchaseList();
+    })
+    .catch(function(err) {
+      document.getElementById('purchase-list-container').innerHTML =
+        '<div class="empty-state"><p>載入失敗：' + escapeHtml(err.message) + '</p>'
+        + '<button class="btn btn-outline" onclick="loadPurchaseBoard()">重試</button></div>';
+    });
+}
+
+function togglePurchaseView() {
+  purchaseViewMode = purchaseViewMode === 'grid' ? 'list' : 'grid';
+  var btn = document.getElementById('view-toggle-btn');
+  btn.textContent = purchaseViewMode === 'grid' ? '☰ 列表' : '▦ 卡片';
+  renderPurchaseList();
+}
+
+function renderPurchaseList() {
+  var container = document.getElementById('purchase-list-container');
+  if (!purchaseData || purchaseData.length === 0) {
+    showEmpty('purchase-list-container', '目前沒有採購需求');
+    return;
+  }
+
+  var html = '<div class="' + (purchaseViewMode === 'grid' ? 'grid-view' : 'list-view') + '">';
+
+  for (var i = 0; i < purchaseData.length; i++) {
+    var req = purchaseData[i];
+    html += renderRequirementCard(req);
+  }
+
+  html += '</div>';
+  container.innerHTML = html;
+}
+
+function renderRequirementCard(req) {
+  var isOwner = APP.currentUser && req.userId === APP.currentUser.id;
+  var isReimburser = APP.currentUser && req.reimbursementerId === APP.currentUser.id;
+  var isPurchased = req.status === 'purchased';
+  var isPurchaser = APP.currentUser && req.purchaserId === APP.currentUser.id;
+
+  var html = '<div class="card req-card">';
+  html += '<div class="priority-indicator priority-' + (req.priority || 'general') + '"></div>';
+
+  // 標題與徽章
+  html += '<div class="card-header">';
+  html += '<div style="display:flex;align-items:center;gap:0.5rem;flex:1;min-width:0">';
+  html += '<span style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + escapeHtml(req.text || '') + '</span>';
+  html += '<span class="badge badge-' + (req.status || 'pending') + '">' + (isPurchased ? '已購買' : '待購買') + '</span>';
+  if (req.priority === 'urgent') {
+    html += '<span class="badge badge-urgent">緊急</span>';
+  }
+  html += '</div>';
+  html += '</div>';
+
+  // 卡片內容
+  html += '<div class="card-body" style="font-size:0.875rem">';
+
+  if (req.description) {
+    html += '<p style="color:var(--text-secondary);margin-bottom:0.5rem">' + escapeHtml(req.description) + '</p>';
+  }
+
+  // 資訊欄
+  html += '<div style="display:grid;grid-template-columns:auto 1fr;gap:0.25rem 0.75rem;font-size:0.8rem;color:var(--text-secondary);margin-bottom:0.75rem">';
+  html += '<span>申請者：</span><span>' + escapeHtml(req.requesterName || '') + '</span>';
+  if (req.accountingCategory) {
+    html += '<span>科目：</span><span>' + escapeHtml(req.accountingCategory) + '</span>';
+  }
+  html += '<span>時間：</span><span>' + timeAgo(req.createdAt) + '</span>';
+
+  if (isPurchased) {
+    html += '<span>金額：</span><span style="font-weight:600">NT$ ' + formatAmount(req.purchaseAmount) + '</span>';
+    html += '<span>購買者：</span><span>' + escapeHtml(req.purchaserName || '') + '</span>';
+    if (req.purchaseDate) {
+      html += '<span>購買日：</span><span>' + escapeHtml(req.purchaseDate) + '</span>';
+    }
+    if (req.reimbursementerName) {
+      html += '<span>報帳人：</span><span>' + escapeHtml(req.reimbursementerName) + '</span>';
+    }
+    if (req.purchaseNotes) {
+      html += '<span>備註：</span><span>' + escapeHtml(req.purchaseNotes) + '</span>';
+    }
+  }
+  html += '</div>';
+
+  // 操作按鈕
+  html += '<div style="display:flex;gap:0.4rem;flex-wrap:wrap">';
+
+  if (!isPurchased) {
+    html += '<button class="btn btn-success btn-sm" onclick="openMarkPurchased(\'' + req.id + '\')">標記已購買</button>';
+    if (isOwner) {
+      html += '<button class="btn btn-outline btn-sm" onclick="openEditRequirement(\'' + req.id + '\')">編輯</button>';
+      html += '<button class="btn btn-danger btn-sm" onclick="confirmDeleteRequirement(\'' + req.id + '\')">刪除</button>';
+    }
+  } else {
+    if (isPurchaser) {
+      html += '<button class="btn btn-outline btn-sm" onclick="revertToPending(\'' + req.id + '\')">還原待購</button>';
+    }
+    if (isReimburser) {
+      html += '<button class="btn btn-outline btn-sm" onclick="openTransferModal(\'' + req.id + '\')">轉移報帳</button>';
+    }
+    if (isPurchased) {
+      html += '<button class="btn btn-outline btn-sm" onclick="openEditCategoryModal(\'' + req.id + '\')">變更科目</button>';
+      html += '<button class="btn btn-outline btn-sm" onclick="generateVoucher(\'' + req.id + '\')">列印憑證</button>';
+    }
+  }
+  html += '</div>';
+
+  // 留言區
+  html += renderCommentsSection(req);
+
+  html += '</div></div>';
+  return html;
+}
+
+function renderCommentsSection(req) {
+  var html = '<div style="margin-top:0.75rem;border-top:1px solid var(--border-color);padding-top:0.75rem">';
+
+  // 現有留言
+  if (req.comments && req.comments.length > 0) {
+    for (var c = 0; c < req.comments.length; c++) {
+      var comment = req.comments[c];
+      var canDelete = APP.currentUser && comment.userId === APP.currentUser.id;
+      html += '<div class="comment-item">';
+      html += '<span class="comment-author">' + escapeHtml(comment.authorName || '') + '</span>';
+      html += '<span class="comment-time">' + timeAgo(comment.createdAt) + '</span>';
+      if (canDelete) {
+        html += '<button class="btn btn-icon btn-sm" style="float:right;color:var(--danger)" '
+          + 'onclick="confirmDeleteComment(\'' + req.id + '\',\'' + comment.id + '\')">✕</button>';
+      }
+      html += '<p style="margin-top:0.2rem">' + escapeHtml(comment.text || '') + '</p>';
+      html += '</div>';
+    }
+  }
+
+  // 新增留言表單
+  html += '<div style="display:flex;gap:0.4rem;margin-top:0.5rem">';
+  html += '<input type="text" class="form-control" id="comment-input-' + req.id + '" placeholder="新增留言..." style="flex:1">';
+  html += '<button class="btn btn-outline btn-sm" onclick="submitComment(\'' + req.id + '\')">送出</button>';
+  html += '</div>';
+
+  html += '</div>';
+  return html;
+}
+
+// === 新增需求 ===
+function showCreateRequirement() {
+  document.getElementById('new-req-text').value = '';
+  document.getElementById('new-req-description').value = '';
+  document.getElementById('new-req-priority').value = 'general';
+  document.getElementById('new-req-category').value = '';
+  showModal('modal-create-requirement');
+}
+
+function submitCreateRequirement() {
+  var text = document.getElementById('new-req-text').value.trim();
+  if (!text) { showToast('請輸入品名', 'warning'); return; }
+
+  var data = {
+    text: text,
+    description: document.getElementById('new-req-description').value.trim(),
+    priority: document.getElementById('new-req-priority').value,
+    accountingCategory: document.getElementById('new-req-category').value
+  };
+
+  var btn = document.getElementById('btn-submit-create-req');
+  btn.disabled = true;
+  btn.textContent = '建立中...';
+
+  callServer('createRequirement', data)
+    .then(function() {
+      hideModal('modal-create-requirement');
+      showToast('採購需求已建立', 'success');
+      loadPurchaseBoard();
+    })
+    .catch(function(err) { showToast('建立失敗：' + err.message, 'error'); })
+    .finally(function() { btn.disabled = false; btn.textContent = '建立'; });
+}
+
+// === 編輯需求 ===
+function openEditRequirement(id) {
+  var req = purchaseData.find(function(r) { return r.id === id; });
+  if (!req) return;
+
+  document.getElementById('edit-req-id').value = id;
+  document.getElementById('edit-req-text').value = req.text || '';
+  document.getElementById('edit-req-description').value = req.description || '';
+  document.getElementById('edit-req-priority').value = req.priority || 'general';
+  document.getElementById('edit-req-category').value = req.accountingCategory || '';
+  showModal('modal-edit-requirement');
+}
+
+function submitEditRequirement() {
+  var id = document.getElementById('edit-req-id').value;
+  var data = {
+    text: document.getElementById('edit-req-text').value.trim(),
+    description: document.getElementById('edit-req-description').value.trim(),
+    priority: document.getElementById('edit-req-priority').value,
+    accountingCategory: document.getElementById('edit-req-category').value
+  };
+
+  if (!data.text) { showToast('品名不能為空', 'warning'); return; }
+
+  callServer('updateRequirement', id, data)
+    .then(function() {
+      hideModal('modal-edit-requirement');
+      showToast('已更新', 'success');
+      loadPurchaseBoard();
+    })
+    .catch(function(err) { showToast('更新失敗：' + err.message, 'error'); });
+}
+
+// === 刪除需求 ===
+function confirmDeleteRequirement(id) {
+  if (confirm('確定要刪除此採購需求嗎？此操作無法復原。')) {
+    callServer('deleteRequirement', id)
+      .then(function() {
+        showToast('需求已刪除', 'success');
+        loadPurchaseBoard();
+      })
+      .catch(function(err) { showToast('刪除失敗：' + err.message, 'error'); });
+  }
+}
+
+// === 標記已購買 ===
+function openMarkPurchased(id) {
+  var req = purchaseData.find(function(r) { return r.id === id; });
+  if (!req) return;
+
+  document.getElementById('purchase-req-id').value = id;
+  document.getElementById('purchase-req-title').textContent = req.text || '';
+  document.getElementById('purchase-amount').value = '';
+  document.getElementById('purchase-date').value = new Date().toISOString().split('T')[0];
+  document.getElementById('purchase-notes').value = '';
+
+  // 載入報帳聯絡人
+  var select = document.getElementById('purchase-reimburser');
+  select.innerHTML = '<option value="">由我負責</option>';
+  callServer('getReimbursementContacts')
+    .then(function(result) {
+      var contacts = result.data || [];
+      for (var i = 0; i < contacts.length; i++) {
+        var opt = document.createElement('option');
+        opt.value = contacts[i].uid + '|' + contacts[i].displayName;
+        opt.textContent = contacts[i].displayName;
+        select.appendChild(opt);
+      }
+    });
+
+  showModal('modal-mark-purchased');
+}
+
+function submitMarkPurchased() {
+  var id = document.getElementById('purchase-req-id').value;
+  var amount = document.getElementById('purchase-amount').value;
+  if (!amount || Number(amount) <= 0) { showToast('請輸入有效金額', 'warning'); return; }
+
+  var data = {
+    status: 'purchased',
+    purchaseAmount: Number(amount),
+    purchaseDate: document.getElementById('purchase-date').value,
+    purchaseNotes: document.getElementById('purchase-notes').value
+  };
+
+  var reimburserVal = document.getElementById('purchase-reimburser').value;
+  if (reimburserVal) {
+    var parts = reimburserVal.split('|');
+    data.reimbursementerId = parts[0];
+    data.reimbursementerName = parts[1];
+  }
+
+  callServer('updateRequirement', id, data)
+    .then(function() {
+      hideModal('modal-mark-purchased');
+      showToast('已標記為購買完成', 'success');
+      loadPurchaseBoard();
+    })
+    .catch(function(err) { showToast('操作失敗：' + err.message, 'error'); });
+}
+
+// === 還原待購 ===
+function revertToPending(id) {
+  if (confirm('確定要還原為待購狀態嗎？')) {
+    callServer('updateRequirement', id, { status: 'pending' })
+      .then(function() {
+        showToast('已還原為待購', 'success');
+        loadPurchaseBoard();
+      })
+      .catch(function(err) { showToast('操作失敗：' + err.message, 'error'); });
+  }
+}
+
+// === 轉移報帳 ===
+function openTransferModal(id) {
+  var req = purchaseData.find(function(r) { return r.id === id; });
+  if (!req) return;
+
+  document.getElementById('transfer-req-id').value = id;
+  document.getElementById('transfer-req-title').textContent = req.text || '';
+
+  var select = document.getElementById('transfer-target');
+  select.innerHTML = '<option value="">請選擇</option>';
+
+  callServer('getReimbursementContacts')
+    .then(function(result) {
+      var contacts = result.data || [];
+      for (var i = 0; i < contacts.length; i++) {
+        if (contacts[i].uid !== req.reimbursementerId) {
+          var opt = document.createElement('option');
+          opt.value = contacts[i].uid + '|' + contacts[i].displayName;
+          opt.textContent = contacts[i].displayName;
+          select.appendChild(opt);
+        }
+      }
+    });
+
+  showModal('modal-transfer');
+}
+
+function submitTransfer() {
+  var id = document.getElementById('transfer-req-id').value;
+  var val = document.getElementById('transfer-target').value;
+  if (!val) { showToast('請選擇報帳負責人', 'warning'); return; }
+
+  var parts = val.split('|');
+  callServer('transferReimbursement', id, {
+    newReimbursementerId: parts[0],
+    newReimbursementerName: parts[1]
+  })
+    .then(function() {
+      hideModal('modal-transfer');
+      showToast('報帳負責人已轉移', 'success');
+      loadPurchaseBoard();
+    })
+    .catch(function(err) { showToast('轉移失敗：' + err.message, 'error'); });
+}
+
+// === 變更科目 ===
+function openEditCategoryModal(id) {
+  var req = purchaseData.find(function(r) { return r.id === id; });
+  if (!req) return;
+
+  document.getElementById('cat-edit-req-id').value = id;
+  document.getElementById('cat-edit-req-title').textContent = req.text || '';
+  document.getElementById('cat-edit-category').value = req.accountingCategory || '';
+  showModal('modal-edit-category');
+}
+
+function submitEditCategory() {
+  var id = document.getElementById('cat-edit-req-id').value;
+  var category = document.getElementById('cat-edit-category').value;
+
+  callServer('updateRequirement', id, { accountingCategory: category })
+    .then(function() {
+      hideModal('modal-edit-category');
+      showToast('科目已更新', 'success');
+      loadPurchaseBoard();
+    })
+    .catch(function(err) { showToast('更新失敗：' + err.message, 'error'); });
+}
+
+// === 列印憑證 ===
+function generateVoucher(id) {
+  showToast('正在產生憑證 PDF...', 'info');
+  callServer('generateVoucherPdf', id)
+    .then(function(result) {
+      if (result.data && result.data.url) {
+        window.open(result.data.url, '_blank');
+        showToast('憑證已產生', 'success');
+      }
+    })
+    .catch(function(err) { showToast('產生失敗：' + err.message, 'error'); });
+}
+
+// === 留言 ===
+function submitComment(reqId) {
+  var input = document.getElementById('comment-input-' + reqId);
+  var text = input ? input.value.trim() : '';
+  if (!text) { showToast('請輸入留言內容', 'warning'); return; }
+
+  callServer('addComment', reqId, { text: text })
+    .then(function() {
+      showToast('留言已新增', 'success');
+      loadPurchaseBoard();
+    })
+    .catch(function(err) { showToast('留言失敗：' + err.message, 'error'); });
+}
+
+function confirmDeleteComment(reqId, commentId) {
+  if (confirm('確定要刪除此留言嗎？')) {
+    callServer('deleteComment', reqId, commentId)
+      .then(function() {
+        showToast('留言已刪除', 'success');
+        loadPurchaseBoard();
+      })
+      .catch(function(err) { showToast('刪除失敗：' + err.message, 'error'); });
+  }
+}
+</script>

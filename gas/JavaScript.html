@@ -1,0 +1,312 @@
+<script>
+/**
+ * 共用 JavaScript 工具函數
+ * 處理前端與後端通訊、Toast 通知、深色模式等
+ */
+
+// === 全域狀態 ===
+var APP = {
+  currentUser: null,
+  currentPage: 'purchase',
+  taskId: ''
+};
+
+// === 後端呼叫封裝 ===
+function callServer(functionName) {
+  var args = Array.prototype.slice.call(arguments, 1);
+  return new Promise(function(resolve, reject) {
+    var runner = google.script.run
+      .withSuccessHandler(function(result) {
+        if (result && result.success === false) {
+          reject(new Error(result.error || '操作失敗'));
+        } else {
+          resolve(result);
+        }
+      })
+      .withFailureHandler(function(error) {
+        reject(error);
+      });
+
+    // 呼叫對應的後端函數
+    switch(args.length) {
+      case 0: runner[functionName](); break;
+      case 1: runner[functionName](args[0]); break;
+      case 2: runner[functionName](args[0], args[1]); break;
+      case 3: runner[functionName](args[0], args[1], args[2]); break;
+      default: runner[functionName](args[0]); break;
+    }
+  });
+}
+
+// === Toast 通知系統 ===
+var toastTimeout = null;
+
+function showToast(message, type, duration) {
+  type = type || 'info';
+  duration = duration || 4000;
+  var container = document.getElementById('toast-container');
+  if (!container) {
+    container = document.createElement('div');
+    container.id = 'toast-container';
+    container.className = 'toast-container';
+    document.body.appendChild(container);
+  }
+
+  var toast = document.createElement('div');
+  toast.className = 'toast toast-' + type;
+
+  var icons = { success: '\u2713', error: '\u2717', warning: '\u26A0', info: '\u2139' };
+  toast.innerHTML = '<span>' + (icons[type] || '') + '</span><span>' + escapeHtml(message) + '</span>';
+
+  container.appendChild(toast);
+
+  setTimeout(function() {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateX(100%)';
+    toast.style.transition = 'all 0.3s';
+    setTimeout(function() { toast.remove(); }, 300);
+  }, duration);
+}
+
+// === HTML 跳脫 ===
+function escapeHtml(text) {
+  if (!text) return '';
+  var div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
+
+// === 深色模式 ===
+function initTheme() {
+  var saved = localStorage.getItem('theme') || 'light';
+  document.documentElement.setAttribute('data-theme', saved);
+  updateThemeIcon(saved);
+}
+
+function toggleTheme() {
+  var current = document.documentElement.getAttribute('data-theme') || 'light';
+  var next = current === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('theme', next);
+  updateThemeIcon(next);
+}
+
+function updateThemeIcon(theme) {
+  var btn = document.getElementById('theme-toggle-btn');
+  if (btn) {
+    btn.textContent = theme === 'dark' ? '\u2600' : '\u263D';
+    btn.title = theme === 'dark' ? '切換為淺色模式' : '切換為深色模式';
+  }
+}
+
+// === 模態框控制 ===
+function showModal(modalId) {
+  var overlay = document.getElementById(modalId);
+  if (overlay) overlay.classList.add('show');
+}
+
+function hideModal(modalId) {
+  var overlay = document.getElementById(modalId);
+  if (overlay) overlay.classList.remove('show');
+}
+
+// 點擊模態框外部關閉
+document.addEventListener('click', function(e) {
+  if (e.target.classList.contains('modal-overlay')) {
+    e.target.classList.remove('show');
+  }
+});
+
+// ESC 鍵關閉模態框
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape') {
+    var modals = document.querySelectorAll('.modal-overlay.show');
+    modals.forEach(function(m) { m.classList.remove('show'); });
+  }
+});
+
+// === 頁面導航 ===
+function navigateTo(page, params) {
+  params = params || {};
+  // 使用 google.script.run 取得 Web App URL，或從 window.location 推算
+  var baseUrl = window.location.href.split('?')[0];
+  var url = baseUrl + '?page=' + page;
+  for (var key in params) {
+    url += '&' + key + '=' + encodeURIComponent(params[key]);
+  }
+  window.top.location.href = url;
+}
+
+// === SPA 風格頁面切換（不重新載入） ===
+function showPage(page, taskId) {
+  APP.currentPage = page;
+  APP.taskId = taskId || '';
+
+  // 隱藏所有頁面
+  var pages = document.querySelectorAll('.page-container');
+  pages.forEach(function(p) { p.style.display = 'none'; });
+
+  // 顯示目標頁面
+  var target = document.getElementById('page-' + page);
+  if (target) {
+    target.style.display = 'block';
+  }
+
+  // 更新導航列狀態
+  var navLinks = document.querySelectorAll('.nav-link[data-page]');
+  navLinks.forEach(function(link) {
+    link.classList.toggle('active', link.getAttribute('data-page') === page);
+  });
+
+  // 載入頁面資料
+  if (page === 'purchase') loadPurchaseBoard();
+  else if (page === 'tithing') loadTithingTasks();
+  else if (page === 'tithing-detail') loadTithingDetail(taskId);
+}
+
+// === 使用者選單 ===
+function toggleUserMenu() {
+  var dropdown = document.getElementById('user-dropdown');
+  if (dropdown) dropdown.classList.toggle('show');
+}
+
+// 點擊外部關閉使用者選單
+document.addEventListener('click', function(e) {
+  var menu = document.querySelector('.user-menu');
+  var dropdown = document.getElementById('user-dropdown');
+  if (menu && dropdown && !menu.contains(e.target)) {
+    dropdown.classList.remove('show');
+  }
+});
+
+// === 金額格式化 ===
+function formatAmount(amount) {
+  if (typeof amount !== 'number' || isNaN(amount)) return '0';
+  return amount.toLocaleString('zh-TW');
+}
+
+// === 日期格式化（西元轉民國） ===
+function toROCDate(dateStr) {
+  if (!dateStr) return '';
+  var parts = dateStr.split('-');
+  if (parts.length < 3) return dateStr;
+  var year = parseInt(parts[0]) - 1911;
+  return '民國 ' + year + ' 年 ' + parseInt(parts[1]) + ' 月 ' + parseInt(parts[2]) + ' 日';
+}
+
+// === 相對時間 ===
+function timeAgo(isoStr) {
+  if (!isoStr) return '';
+  var date = new Date(isoStr);
+  var now = new Date();
+  var diff = Math.floor((now - date) / 1000);
+
+  if (diff < 60) return '剛才';
+  if (diff < 3600) return Math.floor(diff / 60) + ' 分鐘前';
+  if (diff < 86400) return Math.floor(diff / 3600) + ' 小時前';
+  if (diff < 604800) return Math.floor(diff / 86400) + ' 天前';
+  return date.toLocaleDateString('zh-TW');
+}
+
+// === 載入指示器 ===
+function showLoading(containerId) {
+  var el = document.getElementById(containerId);
+  if (el) {
+    el.innerHTML = '<div class="loading-overlay"><div class="spinner"></div><span>載入中...</span></div>';
+  }
+}
+
+function showEmpty(containerId, message) {
+  var el = document.getElementById(containerId);
+  if (el) {
+    el.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📋</div><p>' + escapeHtml(message || '沒有資料') + '</p></div>';
+  }
+}
+
+// === 初始化 ===
+document.addEventListener('DOMContentLoaded', function() {
+  initTheme();
+  initApp();
+});
+
+function initApp() {
+  showLoading('main-content-area');
+  callServer('getAuthInfo')
+    .then(function(result) {
+      if (result.success) {
+        APP.currentUser = result.user;
+        renderNavbar();
+        showPage(APP.currentPage, APP.taskId);
+      } else {
+        document.getElementById('main-content-area').innerHTML =
+          '<div class="empty-state"><div class="empty-state-icon">🔒</div>'
+          + '<p>' + escapeHtml(result.error || '無法取得使用者資料') + '</p>'
+          + '<p style="margin-top:0.5rem;color:var(--text-muted);">您的帳號可能尚未通過審核</p></div>';
+      }
+    })
+    .catch(function(err) {
+      document.getElementById('main-content-area').innerHTML =
+        '<div class="empty-state"><div class="empty-state-icon">⚠️</div>'
+        + '<p>載入失敗：' + escapeHtml(err.message) + '</p></div>';
+    });
+}
+
+function renderNavbar() {
+  var user = APP.currentUser;
+  if (!user) return;
+
+  var navEl = document.getElementById('navbar-user-area');
+  if (!navEl) return;
+
+  var initials = (user.displayName || user.email || '?').substring(0, 2);
+  var isApproved = user.status === 'approved';
+
+  var navHtml = '';
+  if (isApproved) {
+    navHtml += '<a class="nav-link" data-page="purchase" onclick="showPage(\'purchase\')">採購板</a>';
+    if (user.hasFinanceRole) {
+      navHtml += '<a class="nav-link" data-page="tithing" onclick="showPage(\'tithing\')">奉獻計算</a>';
+    }
+  }
+  navHtml += '<button class="theme-toggle" id="theme-toggle-btn" onclick="toggleTheme()" title="切換主題"></button>';
+  navHtml += '<div class="user-menu">';
+  navHtml += '<div class="user-avatar" onclick="toggleUserMenu()">' + escapeHtml(initials) + '</div>';
+  navHtml += '<div class="user-dropdown" id="user-dropdown">';
+  navHtml += '<div class="dropdown-item" style="flex-direction:column;align-items:flex-start">';
+  navHtml += '<strong>' + escapeHtml(user.displayName || '') + '</strong>';
+  navHtml += '<small style="color:var(--text-muted)">' + escapeHtml(user.email || '') + '</small>';
+  navHtml += '</div>';
+
+  if (isApproved) {
+    navHtml += '<div class="dropdown-item">';
+    navHtml += '<span>新採購通知</span>';
+    navHtml += '<label class="toggle-switch"><input type="checkbox" id="pref-new-req" '
+      + (user.wantsNewRequestNotification ? 'checked' : '')
+      + ' onchange="updatePref(\'wantsNewRequestNotification\', this.checked)"><span class="toggle-slider"></span></label>';
+    navHtml += '</div>';
+
+    navHtml += '<div class="dropdown-item">';
+    navHtml += '<span>購買完成通知</span>';
+    navHtml += '<label class="toggle-switch"><input type="checkbox" id="pref-purchase-complete" '
+      + (user.wantsPurchaseCompleteNotification ? 'checked' : '')
+      + ' onchange="updatePref(\'wantsPurchaseCompleteNotification\', this.checked)"><span class="toggle-slider"></span></label>';
+    navHtml += '</div>';
+  }
+
+  navHtml += '<div class="dropdown-item" style="color:var(--text-muted);font-size:0.8rem">';
+  navHtml += '狀態: ' + (isApproved ? '✓ 已核准' : '⏳ 待審核');
+  navHtml += '</div>';
+  navHtml += '</div></div>';
+
+  navEl.innerHTML = navHtml;
+  updateThemeIcon(localStorage.getItem('theme') || 'light');
+}
+
+function updatePref(key, value) {
+  var prefs = {};
+  prefs[key] = value;
+  callServer('updateUserPreferences', prefs)
+    .then(function() { showToast('偏好設定已更新', 'success'); })
+    .catch(function(err) { showToast('更新失敗：' + err.message, 'error'); });
+}
+</script>

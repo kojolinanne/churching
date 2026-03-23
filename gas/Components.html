@@ -1,0 +1,207 @@
+<!-- === 共用 UI 元件模板 === -->
+
+<!-- 編輯採購需求模態框 -->
+<div class="modal-overlay" id="modal-edit-requirement">
+  <div class="modal">
+    <div class="modal-header">
+      <span>編輯採購需求</span>
+      <button class="close-btn" onclick="hideModal('modal-edit-requirement')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="edit-req-id">
+      <div class="form-group">
+        <label class="form-label">品名 *</label>
+        <input type="text" class="form-control" id="edit-req-text" maxlength="100" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label">規格/描述</label>
+        <textarea class="form-control" id="edit-req-description" maxlength="500"></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">優先級</label>
+        <select class="form-control" id="edit-req-priority">
+          <option value="general">一般</option>
+          <option value="urgent">緊急</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">會計科目</label>
+        <div style="display:flex;gap:0.5rem;align-items:center">
+          <input type="text" class="form-control" id="edit-req-category" readonly placeholder="點選選擇科目">
+          <button class="btn btn-outline btn-sm" onclick="openCategorySelector('edit-req-category')">選擇</button>
+          <button class="btn btn-outline btn-sm" onclick="document.getElementById('edit-req-category').value=''">清除</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="hideModal('modal-edit-requirement')">取消</button>
+      <button class="btn btn-primary" onclick="submitEditRequirement()">儲存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 標記已購買模態框 -->
+<div class="modal-overlay" id="modal-mark-purchased">
+  <div class="modal">
+    <div class="modal-header">
+      <span>標記為已購買</span>
+      <button class="close-btn" onclick="hideModal('modal-mark-purchased')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="purchase-req-id">
+      <p id="purchase-req-title" style="font-weight:600;margin-bottom:1rem"></p>
+      <div class="form-group">
+        <label class="form-label">購買金額 *</label>
+        <input type="number" class="form-control" id="purchase-amount" min="1" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label">購買日期</label>
+        <input type="date" class="form-control" id="purchase-date">
+      </div>
+      <div class="form-group">
+        <label class="form-label">備註</label>
+        <textarea class="form-control" id="purchase-notes" maxlength="500" placeholder="購買相關備註"></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label">報帳負責人</label>
+        <select class="form-control" id="purchase-reimburser">
+          <option value="">由我負責</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="hideModal('modal-mark-purchased')">取消</button>
+      <button class="btn btn-success" onclick="submitMarkPurchased()">確認購買</button>
+    </div>
+  </div>
+</div>
+
+<!-- 轉移報帳人模態框 -->
+<div class="modal-overlay" id="modal-transfer">
+  <div class="modal">
+    <div class="modal-header">
+      <span>轉移報帳負責人</span>
+      <button class="close-btn" onclick="hideModal('modal-transfer')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="transfer-req-id">
+      <p id="transfer-req-title" style="font-weight:600;margin-bottom:1rem"></p>
+      <div class="form-group">
+        <label class="form-label">選擇新的報帳負責人</label>
+        <select class="form-control" id="transfer-target">
+          <option value="">請選擇</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="hideModal('modal-transfer')">取消</button>
+      <button class="btn btn-primary" onclick="submitTransfer()">確認轉移</button>
+    </div>
+  </div>
+</div>
+
+<!-- 編輯會計科目模態框 -->
+<div class="modal-overlay" id="modal-edit-category">
+  <div class="modal">
+    <div class="modal-header">
+      <span>變更會計科目</span>
+      <button class="close-btn" onclick="hideModal('modal-edit-category')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="cat-edit-req-id">
+      <p id="cat-edit-req-title" style="font-weight:600;margin-bottom:1rem"></p>
+      <div class="form-group">
+        <label class="form-label">會計科目</label>
+        <div style="display:flex;gap:0.5rem;align-items:center">
+          <input type="text" class="form-control" id="cat-edit-category" readonly placeholder="點選選擇科目">
+          <button class="btn btn-outline btn-sm" onclick="openCategorySelector('cat-edit-category')">選擇</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="hideModal('modal-edit-category')">取消</button>
+      <button class="btn btn-primary" onclick="submitEditCategory()">儲存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 會計科目選擇器模態框 -->
+<div class="modal-overlay" id="modal-category-selector">
+  <div class="modal" style="max-width:400px">
+    <div class="modal-header">
+      <span>選擇會計科目</span>
+      <button class="close-btn" onclick="hideModal('modal-category-selector')">&times;</button>
+    </div>
+    <div class="modal-body" style="max-height:50vh;overflow-y:auto">
+      <ul class="category-tree" id="category-tree-list">
+        <!-- 由 JS 動態渲染 -->
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- 建立奉獻任務模態框 -->
+<div class="modal-overlay" id="modal-create-tithe">
+  <div class="modal" style="max-width:420px">
+    <div class="modal-header">
+      <span>建立奉獻計算任務</span>
+      <button class="close-btn" onclick="hideModal('modal-create-tithe')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label class="form-label">選擇財務同工</label>
+        <select class="form-control" id="tithe-finance-staff">
+          <option value="">請選擇</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="hideModal('modal-create-tithe')">取消</button>
+      <button class="btn btn-primary" onclick="submitCreateTitheTask()">建立</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// === 會計科目選擇器邏輯 ===
+var _categoryTargetInput = '';
+
+function openCategorySelector(targetInputId) {
+  _categoryTargetInput = targetInputId;
+  renderCategoryTree();
+  showModal('modal-category-selector');
+}
+
+function renderCategoryTree() {
+  var list = document.getElementById('category-tree-list');
+  if (!list || typeof ACCOUNT_CATEGORIES === 'undefined') return;
+  list.innerHTML = renderCategoryItems(ACCOUNT_CATEGORIES, '');
+}
+
+function renderCategoryItems(items, parentPath) {
+  var html = '';
+  for (var i = 0; i < items.length; i++) {
+    var item = items[i];
+    var fullPath = parentPath ? parentPath + ' > ' + item.name : item.name;
+
+    if (item.children && item.children.length > 0) {
+      html += '<li>';
+      html += '<details><summary class="category-item" style="font-weight:600">'
+        + escapeHtml(item.code + ' ' + item.name) + '</summary>';
+      html += '<ul class="category-children">'
+        + renderCategoryItems(item.children, item.code + ' ' + item.name) + '</ul>';
+      html += '</details></li>';
+    } else {
+      html += '<li class="category-item" onclick="selectCategory(\'' + escapeHtml(fullPath) + '\')">'
+        + escapeHtml(item.code + ' ' + item.name) + '</li>';
+    }
+  }
+  return html;
+}
+
+function selectCategory(path) {
+  var input = document.getElementById(_categoryTargetInput);
+  if (input) input.value = path;
+  hideModal('modal-category-selector');
+}
+</script>
